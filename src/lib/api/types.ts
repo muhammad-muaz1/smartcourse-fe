@@ -146,8 +146,17 @@ export interface ModuleInput {
   description: string | null
 }
 
+/** A course another course requires to be completed first (course service). */
+export interface PrerequisiteSummary {
+  id: Uuid
+  title: string
+  level: CourseLevel
+  status: CourseStatus
+}
+
 export interface CourseDetail extends Course {
   modules: CourseModule[]
+  prerequisites: PrerequisiteSummary[]
 }
 
 export interface PublishStep {

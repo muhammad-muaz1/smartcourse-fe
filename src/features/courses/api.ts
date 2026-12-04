@@ -13,6 +13,7 @@ import type {
   LessonInput,
   LessonSummary,
   ModuleInput,
+  PrerequisiteSummary,
   PublishRun,
 } from '@/lib/api/types'
 
@@ -51,6 +52,10 @@ export const coursesApi = {
   update: (id: string, input: Partial<CourseInput>) => api.patch<Course>(`/courses/${id}`, input),
   archive: (id: string) => api.delete(`/courses/${id}`),
   unpublish: (id: string) => api.post<Course>(`/courses/${id}/unpublish`),
+
+  /** Replaces the whole set; [] removes every prerequisite. Max 20. */
+  replacePrerequisites: (courseId: string, courseIds: string[]) =>
+    api.put<PrerequisiteSummary[]>(`/courses/${courseId}/prerequisites`, { course_ids: courseIds }),
 
   modules: (courseId: string, signal?: AbortSignal) =>
     api.get<CourseModule[]>(`/courses/${courseId}/modules`, { signal }),

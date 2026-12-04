@@ -81,3 +81,23 @@ export const enrollmentHistoryQuery = (userId: string) =>
     initialPageParam: null as string | null,
     getNextPageParam: (last) => (last.has_more ? last.next_cursor : null),
   })
+
+/**
+ * Ids of every course the student has completed — what prerequisites are checked
+ * against. Walks all pages so the answer matches the server's check; the server still
+ * enforces it at enrollment (PREREQUISITES_NOT_MET).
+ */
+export const completedCourseIdsQuery = () =>
+  queryOptions({
+    queryKey: [...learningKeys.mineAll(), 'completed-course-ids'] as const,
+    queryFn: async ({ signal }) => {
+      const ids: string[] = []
+      let cursor: string | null = null
+      do {
+        const page: CursorPage<Enrollment> = await learningApi.mine('completed', cursor, signal)
+        ids.push(...page.items.map((e) => e.course_id))
+        cursor = page.has_more ? page.next_cursor : null
+      } while (cursor)
+      return ids
+    },
+  })

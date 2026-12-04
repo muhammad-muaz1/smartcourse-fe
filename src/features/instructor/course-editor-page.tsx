@@ -15,8 +15,9 @@ import { useIdempotentMutation } from '@/lib/use-idempotent-mutation'
 import { cn, fmt, timeAgo } from '@/lib/utils'
 import { CourseForm } from './course-form'
 import { CurriculumEditor } from './curriculum-editor'
+import { PrerequisitesEditor } from './prerequisites-editor'
 
-const TABS = ['Curriculum', 'Settings', 'Publishing', 'Students', 'Insights'] as const
+const TABS = ['Curriculum', 'Settings', 'Prerequisites', 'Publishing', 'Students', 'Insights'] as const
 type Tab = (typeof TABS)[number]
 
 function PublishingTab({ courseId }: { courseId: string }) {
@@ -194,6 +195,14 @@ export default function CourseEditorPage() {
             onSubmit={(input) => update.mutateAsync(input)}
           />
         </Card>
+      )}
+      {tab === 'Prerequisites' && (
+        <PrerequisitesEditor
+          // Reset local edits whenever the saved set changes on the server.
+          key={c.prerequisites.map((p) => p.id).join(',')}
+          course={c}
+          disabled={c.status === 'publishing' || c.status === 'archived'}
+        />
       )}
       {tab === 'Publishing' && <PublishingTab courseId={c.id} />}
       {tab === 'Students' && (c.status === 'draft' && !c.published_at ? <Card><EmptyState title="Publish the course to open enrollment" /></Card> : <StudentsTab courseId={c.id} />)}
