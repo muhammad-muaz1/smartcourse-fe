@@ -81,7 +81,7 @@ export interface Course {
   level: CourseLevel
   status: CourseStatus
   instructor_id: Uuid
-  max_enrollments: number | null
+  course_capacity: number | null
   published_at: IsoDateTime | null
   created_at: IsoDateTime
   updated_at: IsoDateTime
@@ -91,7 +91,7 @@ export interface CourseInput {
   title: string
   description: string
   level: CourseLevel
-  max_enrollments: number | null
+  course_capacity: number | null
 }
 
 export interface LessonSummary {

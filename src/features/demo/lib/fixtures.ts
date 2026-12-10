@@ -28,7 +28,7 @@ export async function createDemoCourse(
 ): Promise<Course> {
   const course = await api.post<Course>(
     '/courses',
-    { title, description: 'Created by the SmartCourse platform demo.', level: 'beginner', max_enrollments: seats },
+    { title, description: 'Created by the SmartCourse platform demo.', level: 'beginner', course_capacity: seats },
     { token },
   )
   const module = await api.post<CourseModule>(`/courses/${course.id}/modules`, { title: 'Getting started', description: null }, { token })

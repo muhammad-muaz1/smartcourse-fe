@@ -185,7 +185,7 @@ export default function CourseDetailPage() {
           <span className="inline-flex items-center gap-1.5"><Layers className="size-4" /> {plural(course.modules.length, 'module')}</span>
           <span className="inline-flex items-center gap-1.5"><FileText className="size-4" /> {plural(lessonCount, 'lesson')}</span>
           {minutes > 0 && <span className="inline-flex items-center gap-1.5"><Clock className="size-4" /> {minutes} min</span>}
-          {course.max_enrollments && <span className="inline-flex items-center gap-1.5"><Users className="size-4" /> {course.max_enrollments} seats</span>}
+          {course.course_capacity && <span className="inline-flex items-center gap-1.5"><Users className="size-4" /> {course.course_capacity} seats</span>}
         </div>
       </div>
 

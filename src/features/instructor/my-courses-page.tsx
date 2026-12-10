@@ -74,7 +74,7 @@ export default function MyCoursesPage() {
                     <p className="mt-0.5 flex items-center gap-2 text-xs text-zinc-500">
                       <LevelBadge level={course.level} />
                       Updated {timeAgo(course.updated_at)}
-                      {course.max_enrollments && ` · ${course.max_enrollments} seats`}
+                      {course.course_capacity && ` · ${course.course_capacity} seats`}
                     </p>
                   </div>
                 <ChevronRight className="size-4 text-zinc-300" />

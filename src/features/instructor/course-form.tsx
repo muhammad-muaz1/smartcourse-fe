@@ -11,7 +11,7 @@ const schema = z.object({
   title: z.string().trim().min(1, 'Title is required').max(255),
   description: z.string().trim().min(1, 'Description is required').max(10_000),
   level: z.enum(['beginner', 'intermediate', 'advanced']),
-  max_enrollments: z
+  course_capacity: z
     .string()
     .trim()
     .refine((v) => v === '' || (/^\d+$/.test(v) && Number(v) > 0 && Number(v) <= 1_000_000), 'Whole number between 1 and 1,000,000'),
@@ -40,7 +40,7 @@ export function CourseForm({
       title: initial?.title ?? '',
       description: initial?.description ?? '',
       level: initial?.level ?? 'beginner',
-      max_enrollments: initial?.max_enrollments ? String(initial.max_enrollments) : '',
+      course_capacity: initial?.course_capacity ? String(initial.course_capacity) : '',
     },
   })
 
@@ -48,7 +48,7 @@ export function CourseForm({
     try {
       await onSubmit({
         ...values,
-        max_enrollments: values.max_enrollments ? Number(values.max_enrollments) : null,
+        course_capacity: values.course_capacity ? Number(values.course_capacity) : null,
       })
     } catch (error) {
       if (isApiError(error, 'VALIDATION_ERROR')) {
@@ -79,8 +79,8 @@ export function CourseForm({
               </Select>
             )}
           </Field>
-          <Field label="Seat limit" error={errors.max_enrollments?.message} hint="Blank = unlimited">
-            {(a) => <Input inputMode="numeric" placeholder="Unlimited" {...a} {...register('max_enrollments')} />}
+          <Field label="Seat limit" error={errors.course_capacity?.message} hint="Blank = unlimited">
+            {(a) => <Input inputMode="numeric" placeholder="Unlimited" {...a} {...register('course_capacity')} />}
           </Field>
         </div>
       </fieldset>

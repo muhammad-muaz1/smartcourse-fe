@@ -20,9 +20,9 @@ export const CourseCard = memo(function CourseCard({ course }: { course: Course 
       <div className="flex flex-1 flex-col p-4">
         <div className="mb-2 flex items-center gap-2">
           <LevelBadge level={course.level} />
-          {course.max_enrollments && (
+          {course.course_capacity && (
             <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500">
-              <Users className="size-3" /> {course.max_enrollments} seats
+              <Users className="size-3" /> {course.course_capacity} seats
             </span>
           )}
         </div>
