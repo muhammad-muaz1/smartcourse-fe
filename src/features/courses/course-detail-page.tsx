@@ -20,8 +20,10 @@ const ENROLL_ERRORS: Record<string, string> = {
   COURSE_FULL: 'This course is full — every seat has been taken.',
   ALREADY_ENROLLED: "You're already enrolled in this course.",
   COURSE_NOT_ENROLLABLE: 'This course is not open for enrollment.',
-  // learning's course_cache is fed by events; right after publish it may lag a moment.
+  // enrollment's course_directory is fed by events; right after publish it may lag a moment.
   COURSE_NOT_FOUND: 'Enrollment is opening — please try again in a few seconds.',
+  ENROLLMENT_IN_PROGRESS: 'Your enrollment is already being processed.',
+  ENROLLMENT_FAILED: 'Enrollment could not be completed — please try again.',
   // PREREQUISITES_NOT_MET: the server's message names the missing courses — shown as-is.
 }
 
@@ -141,16 +143,16 @@ function EnrollPanel({ course }: { course: CourseDetail }) {
       disabled={course.status !== 'published'}
       onClick={() =>
         enroll.mutate(undefined, {
-          onSuccess: (created) => {
+          onSuccess: (done) => {
             toast.success(`Enrolled in ${course.title}`)
-            navigate(`/learning/${created.id}`)
+            navigate(`/learning/${done.enrollment_id}`)
           },
           onError: (error) =>
             toast.error(isApiError(error) ? (ENROLL_ERRORS[error.code] ?? error.message) : errorMessage(error)),
         })
       }
     >
-      Enroll now
+      {enroll.isPending ? 'Enrolling…' : 'Enroll now'}
     </Button>
   )
 }

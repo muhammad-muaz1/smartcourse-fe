@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Field, Input } from '@/components/ui/form'
 import { analyticsApi } from '@/features/analytics/api'
-import { learningApi } from '@/features/learning/api'
+import { learningApi, waitForEnrollment } from '@/features/learning/api'
 import { notificationsApi } from '@/features/notifications/api'
 import { ApiError, isApiError, newIdempotencyKey } from '@/lib/api/client'
 import type { CursorPage, Enrollment } from '@/lib/api/types'
@@ -18,11 +18,11 @@ import { useSteps } from '../lib/use-steps'
 const STEPS = [
   { id: 'cohort', label: 'Prepare the demo cohort (instructor + students)' },
   { id: 'course', label: 'Instructor creates a seat-limited course and publishes it' },
-  { id: 'propagate', label: 'Wait until learning opens enrollment (probe student enrolls, then withdraws)' },
-  { id: 'race', label: 'Every student enrolls at the same instant' },
+  { id: 'propagate', label: 'Wait until enrollment opens (probe student enrolls, then withdraws)' },
+  { id: 'race', label: 'Every student enrolls at the same instant; each enrollment workflow runs to the end' },
   { id: 'abuse', label: 'Duplicate enrollments and an idempotent retry' },
   { id: 'background', label: 'Background fan-out: welcome notifications' },
-  { id: 'consistency', label: 'Cross-service consistency: learning roster vs analytics projection' },
+  { id: 'consistency', label: 'Cross-service consistency: enrollment roster vs analytics projection' },
 ]
 
 interface Attempt {
@@ -31,6 +31,9 @@ interface Attempt {
   code: string
   ms: number
   requestId: string | null
+  /** Where the outcome was decided: the API's pre-check (synchronous 4xx) or the workflow's record step. */
+  stage: 'pre-check' | 'workflow'
+  enrollmentRequestId: string | null
   enrollmentId: string | null
 }
 
@@ -45,7 +48,7 @@ interface RaceResult {
   settledMs: number
   propagationMs: number
   duplicates?: { attempted: number; rejected: number }
-  replay?: { sameEnrollment: boolean; replayedHeader: boolean }
+  replay?: { sameRequest: boolean; replayedHeader: boolean }
   background?: { expected: number; delivered: number; ms: number | null; timedOut: boolean }
   consistency?: { roster: number; analytics: number | null; asOf: string | null }
 }
@@ -102,7 +105,7 @@ export function EnrollmentRaceScenario() {
       const propagationMs = await step('propagate', async (detail) => {
         await waitUntilEnrollable(course.id, probe.token, signal)
         const lag = performance.now() - publishedAt
-        detail(`Enrollment opened ${fmt.ms(lag)} after publish (outbox → Kafka → course_cache); probe seat released`)
+        detail(`Enrollment opened ${fmt.ms(lag)} after publish (outbox → Kafka → course_directory); probe seat released`)
         return lag
       })
 
@@ -114,11 +117,20 @@ export function EnrollmentRaceScenario() {
         const inFlight = cohortStudents.map(async (student, i): Promise<Attempt> => {
           dispatched.push(performance.now())
           const started = performance.now()
+          let accepted: Awaited<ReturnType<typeof learningApi.enroll>>
           try {
-            const res = await learningApi.enroll(course.id, { token: student.token, idempotencyKey: keys[i], signal })
-            return { student: student.name, status: res.status, code: 'ENROLLED', ms: performance.now() - started, requestId: res.requestId, enrollmentId: res.data.id }
+            accepted = await learningApi.enroll(course.id, { token: student.token, idempotencyKey: keys[i], signal })
           } catch (e) {
-            return { student: student.name, ...outcomeOf(e), ms: performance.now() - started, enrollmentId: null }
+            return { student: student.name, ...outcomeOf(e), ms: performance.now() - started, stage: 'pre-check', enrollmentRequestId: null, enrollmentId: null }
+          }
+          // 202: the seat is decided by the workflow's record step, under the course row lock.
+          const base = { student: student.name, status: accepted.status, requestId: accepted.requestId, stage: 'workflow' as const, enrollmentRequestId: accepted.data.id }
+          try {
+            const done = await waitForEnrollment(accepted.data, { token: student.token, signal, intervalMs: 500, timeoutMs: 90_000 })
+            return { ...base, code: 'ENROLLED', ms: performance.now() - started, enrollmentId: done.enrollment_id }
+          } catch (e) {
+            if (!(e instanceof ApiError)) throw e
+            return { ...base, code: e.code, ms: performance.now() - started, enrollmentId: null }
           }
         })
         const settled = await Promise.all(inFlight)
@@ -146,6 +158,7 @@ export function EnrollmentRaceScenario() {
           dupeIdx.map((i) =>
             learningApi
               .enroll(course.id, { token: cohortStudents[i]!.token, signal })
+              .then((res) => waitForEnrollment(res.data, { token: cohortStudents[i]!.token, signal }))
               .then(() => false, (e: unknown) => isApiError(e, 'ALREADY_ENROLLED')),
           ),
         )
@@ -154,7 +167,7 @@ export function EnrollmentRaceScenario() {
         const first = winnerIdx[0]
         if (first !== undefined) {
           const retry = await learningApi.enroll(course.id, { token: cohortStudents[first]!.token, idempotencyKey: keys[first], signal })
-          replay = { sameEnrollment: retry.data.id === attempts[first]!.enrollmentId, replayedHeader: retry.replayed }
+          replay = { sameRequest: retry.data.id === attempts[first]!.enrollmentRequestId, replayedHeader: retry.replayed }
         }
         const rejected = dupes.filter(Boolean).length
         update({ duplicates: { attempted: dupes.length, rejected }, replay })
@@ -228,8 +241,9 @@ export function EnrollmentRaceScenario() {
       title="Same-second enrollment rush"
       mechanism={
         <>
-          Enrollment is <strong>one transaction</strong> in the learning service: a <code>SELECT … FOR UPDATE</code> row lock on the seat counter,
-          a unique constraint on <code>(student, course)</code>, progress initialisation and an outbox row. Retries carry an{' '}
+          Enrolling is a <strong>Temporal workflow</strong> in the enrollment service. The API pre-checks, answers <code>202</code> and the
+          workflow records the enrollment in one transaction — a <code>SELECT … FOR UPDATE</code> row lock on the seat counter and a unique
+          constraint on <code>(student, course)</code> — then initialises progress and announces it through the outbox. Retries carry an{' '}
           <code>Idempotency-Key</code>. The welcome notification and the analytics update are independent Kafka consumers — they never slow the
           enrollment down, and they cannot be lost.
         </>
@@ -292,7 +306,7 @@ export function EnrollmentRaceScenario() {
                     </Verdict>
                   ) : <Verdict pass={false} pending>Checking duplicate enrollments…</Verdict>}
                   {result.replay && (
-                    <Verdict pass={result.replay.sameEnrollment && result.replay.replayedHeader}>
+                    <Verdict pass={result.replay.sameRequest && result.replay.replayedHeader}>
                       A retried request with the same Idempotency-Key returned the original response (<code>Idempotent-Replayed: true</code>)
                     </Verdict>
                   )}
@@ -322,7 +336,7 @@ export function EnrollmentRaceScenario() {
                   <p className="mb-3 text-xs font-semibold tracking-wide text-zinc-500 uppercase">Cross-service consistency</p>
                   {result.consistency ? (
                     <ul className="space-y-1.5">
-                      <Verdict pass={result.consistency.roster === result.winners}>learning roster = {result.consistency.roster} (source of truth)</Verdict>
+                      <Verdict pass={result.consistency.roster === result.winners}>enrollment roster = {result.consistency.roster} (source of truth)</Verdict>
                       <Verdict pass={result.consistency.analytics === result.winners}>
                         analytics projection (current enrollments) = {result.consistency.analytics}, as of {result.consistency.asOf ? timeAgo(result.consistency.asOf) : '—'}
                       </Verdict>
@@ -339,11 +353,11 @@ export function EnrollmentRaceScenario() {
                 <div className="max-h-72 overflow-y-auto border-t border-zinc-100">
                   <table className="w-full text-xs">
                     <thead className="sticky top-0 bg-white text-left text-zinc-500">
-                      <tr><th className="px-4 py-2 font-medium">Student</th><th className="px-4 py-2 font-medium">HTTP</th><th className="px-4 py-2 font-medium">Outcome</th><th className="px-4 py-2 font-medium">Latency</th><th className="px-4 py-2 font-medium">request_id</th></tr>
+                      <tr><th className="px-4 py-2 font-medium">Student</th><th className="px-4 py-2 font-medium">HTTP</th><th className="px-4 py-2 font-medium">Outcome</th><th className="px-4 py-2 font-medium">Decided by</th><th className="px-4 py-2 font-medium">Latency</th><th className="px-4 py-2 font-medium">request_id</th></tr>
                     </thead>
                     <tbody className="divide-y divide-zinc-100 font-mono">
                       {result.attempts.map((a) => (
-                        <tr key={a.student}><td className="px-4 py-1.5 font-sans">{a.student}</td><td className="px-4 py-1.5">{a.status}</td><td className="px-4 py-1.5">{a.code}</td><td className="px-4 py-1.5">{fmt.ms(a.ms)}</td><td className="px-4 py-1.5 text-zinc-400">{a.requestId ?? '—'}</td></tr>
+                        <tr key={a.student}><td className="px-4 py-1.5 font-sans">{a.student}</td><td className="px-4 py-1.5">{a.status}</td><td className="px-4 py-1.5">{a.code}</td><td className="px-4 py-1.5 font-sans">{a.stage}</td><td className="px-4 py-1.5">{fmt.ms(a.ms)}</td><td className="px-4 py-1.5 text-zinc-400">{a.requestId ?? '—'}</td></tr>
                       ))}
                     </tbody>
                   </table>

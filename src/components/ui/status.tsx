@@ -33,6 +33,7 @@ export function RunStatusBadge({ status }: { status: PublishRunStatus }) {
 }
 
 const enrollmentTone: Record<EnrollmentStatus, BadgeTone> = {
+  pending: 'warning',
   active: 'brand',
   completed: 'success',
   withdrawn: 'neutral',

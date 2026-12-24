@@ -1,5 +1,6 @@
+import { waitForEnrollment } from '@/features/learning/api'
 import { api, isApiError, newIdempotencyKey, request } from '@/lib/api/client'
-import type { Course, CourseModule, Lesson, PublishRun } from '@/lib/api/types'
+import type { Course, CourseModule, EnrollmentRequest, Lesson, PublishRun } from '@/lib/api/types'
 import { sleep } from '@/lib/utils'
 
 export class TimeoutError extends Error {}
@@ -65,29 +66,31 @@ export function waitForRun(
 }
 
 /**
- * learning accepts enrollments only once `course.published.v1` has flowed outbox → Kafka
- * → its `course_cache`. The cache row appears earlier (on `course.created`, as a draft),
- * so its mere existence proves nothing — the only reliable readiness signal is an
- * enrollment that succeeds. A dedicated probe student enrolls as soon as learning
- * allows it, then withdraws, which atomically releases the seat again.
+ * enrollment accepts enrollments only once `course.published.v1` has flowed outbox → Kafka
+ * → its `course_directory`. The directory row appears earlier (on `course.created`, as a
+ * draft), so its mere existence proves nothing — the only reliable readiness signal is an
+ * enrollment that succeeds. A dedicated probe student enrolls as soon as enrollment allows
+ * it (the request is accepted with 202 and the workflow then records it), then withdraws,
+ * which atomically releases the seat again.
  */
 export async function waitUntilEnrollable(courseId: string, probeToken: string, signal: AbortSignal): Promise<void> {
   const enrollmentId = await pollUntil(
     async () => {
       try {
-        const res = await request<{ id: string }>(`/courses/${courseId}/enrollments`, {
+        const res = await request<EnrollmentRequest>(`/courses/${courseId}/enrollments`, {
           method: 'POST',
           token: probeToken,
           idempotencyKey: newIdempotencyKey(),
           signal,
         })
-        return res.data.id
+        const done = await waitForEnrollment(res.data, { token: probeToken, signal, timeoutMs: 60_000 })
+        return done.enrollment_id ?? undefined
       } catch (error) {
         if (isApiError(error, 'COURSE_NOT_FOUND') || isApiError(error, 'COURSE_NOT_ENROLLABLE')) return undefined
         throw error
       }
     },
-    { intervalMs: 150, timeoutMs: 60_000, signal, what: 'learning to receive course.published' },
+    { intervalMs: 150, timeoutMs: 60_000, signal, what: 'enrollment to receive course.published' },
   )
   await api.delete(`/enrollments/${enrollmentId}`, { token: probeToken, signal })
 }

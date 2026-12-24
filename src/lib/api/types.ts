@@ -182,7 +182,38 @@ export interface PublishRun {
 
 // ---- learning ----------------------------------------------------------------------
 
-export type EnrollmentStatus = 'active' | 'withdrawn' | 'completed'
+/** `pending` is brief: the enrollment workflow has taken the seat but not yet initialised progress. */
+export type EnrollmentStatus = 'pending' | 'active' | 'withdrawn' | 'completed'
+
+export type EnrollmentRequestStatus = 'pending' | 'running' | 'succeeded' | 'failed'
+
+export interface EnrollmentStep {
+  name: string
+  status: string
+  started_at: IsoDateTime | null
+  finished_at: IsoDateTime | null
+}
+
+/**
+ * What `POST /courses/{id}/enrollments` returns (202). Poll
+ * `GET /enrollment-requests/{id}` until `succeeded` (`enrollment_id` is set) or `failed`
+ * (`error_code` is the usual enrollment code, e.g. COURSE_FULL; null for a technical failure).
+ */
+export interface EnrollmentRequest {
+  id: Uuid
+  course_id: Uuid
+  student_id: Uuid
+  status: EnrollmentRequestStatus
+  workflow_id: string
+  steps: EnrollmentStep[]
+  enrollment_id: Uuid | null
+  failed_step: string | null
+  error_code: string | null
+  error: string | null
+  started_at: IsoDateTime | null
+  finished_at: IsoDateTime | null
+  created_at: IsoDateTime
+}
 
 export interface Enrollment {
   id: Uuid

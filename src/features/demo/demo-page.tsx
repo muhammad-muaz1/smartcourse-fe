@@ -10,7 +10,7 @@ import { PublishingScenario } from './scenarios/publishing'
 
 const PROBLEMS = [
   { n: 1, problem: 'Slow and manual content publishing workflows', proof: 'One-click Temporal saga with step tracking; fault injection shows compensation and recovery.', anchor: 'publishing' },
-  { n: 2, problem: 'Data inconsistency across course, enrollment and analytics', proof: 'Same-second rush: seat count, learning roster and analytics projection must agree.', anchor: 'race' },
+  { n: 2, problem: 'Data inconsistency across course, enrollment and analytics', proof: 'Same-second rush: seat count, enrollment roster and analytics projection must agree.', anchor: 'race' },
   { n: 3, problem: 'High latency under heavy traffic', proof: '10,000-request burst with live p50/p95/p99 and error rate; k6 import for server-side concurrency.', anchor: 'load' },
   { n: 4, problem: 'Lack of reliable background processing', proof: 'Every enrollment fans out to notification and analytics consumers — counted, timed and verified.', anchor: 'race' },
   { n: 5, problem: 'Weak observability and failure recovery', proof: 'Live per-dependency health, failure ledger, request correlation and links to every console.', anchor: 'observability' },

@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
-import { api, newIdempotencyKey, request } from '@/lib/api/client'
-import type { CursorPage, Enrollment, EnrollmentStatus, Progress } from '@/lib/api/types'
+import { api, ApiError, newIdempotencyKey, request } from '@/lib/api/client'
+import type { CursorPage, Enrollment, EnrollmentRequest, EnrollmentStatus, Progress } from '@/lib/api/types'
+import { sleep } from '@/lib/utils'
 
 export const learningKeys = {
   all: ['learning'] as const,
@@ -13,9 +14,13 @@ export const learningKeys = {
 }
 
 export const learningApi = {
-  /** ★ idempotent: a retried click must not become a second enrollment attempt. */
+  /**
+   * ★ idempotent: a retried click must not become a second enrollment attempt.
+   * Returns 202 with an enrollment *request*; the enrollment workflow then records the
+   * enrollment, initialises progress and announces it — see `waitForEnrollment`.
+   */
   enroll: (courseId: string, options: { idempotencyKey?: string; token?: string; signal?: AbortSignal } = {}) =>
-    request<Enrollment>(`/courses/${courseId}/enrollments`, {
+    request<EnrollmentRequest>(`/courses/${courseId}/enrollments`, {
       method: 'POST',
       idempotencyKey: options.idempotencyKey ?? newIdempotencyKey(),
       token: options.token,
@@ -24,6 +29,8 @@ export const learningApi = {
   mine: (status?: EnrollmentStatus, cursor?: string | null, signal?: AbortSignal) =>
     api.get<CursorPage<Enrollment>>('/enrollments/me', { query: { status, cursor, limit: 50 }, signal }),
   enrollment: (id: string, signal?: AbortSignal) => api.get<Enrollment>(`/enrollments/${id}`, { signal }),
+  enrollmentRequest: (id: string, options: { token?: string; signal?: AbortSignal } = {}) =>
+    api.get<EnrollmentRequest>(`/enrollment-requests/${id}`, options),
   withdraw: (id: string) => api.delete(`/enrollments/${id}`),
   /** Every enrollment the user ever had, withdrawals included. */
   history: (userId: string, cursor?: string | null, signal?: AbortSignal) =>
@@ -43,6 +50,49 @@ export const learningApi = {
       token: options.token,
       signal: options.signal,
     }),
+}
+
+export const isSettled = (req: EnrollmentRequest) => req.status === 'succeeded' || req.status === 'failed'
+
+/** Thrown when the workflow has not finished in time; the request is still running server-side. */
+export class EnrollmentStillProcessingError extends Error {
+  readonly requestId: string
+
+  constructor(requestId: string) {
+    super('Your enrollment is still being processed — check My learning in a moment.')
+    this.name = 'EnrollmentStillProcessingError'
+    this.requestId = requestId
+  }
+}
+
+/**
+ * Poll an enrollment request until the workflow settles. Resolves with the succeeded
+ * request (`enrollment_id` set); a failed request rejects with an `ApiError` carrying the
+ * workflow's `error_code` (COURSE_FULL, ALREADY_ENROLLED, …, or ENROLLMENT_FAILED for a
+ * technical failure), so callers handle it exactly like a synchronous enrollment error.
+ * It is a 4xx, so `useIdempotentMutation` rotates the key and the next click is a new attempt.
+ */
+export async function waitForEnrollment(
+  pending: EnrollmentRequest,
+  options: { token?: string; signal?: AbortSignal; intervalMs?: number; timeoutMs?: number; onUpdate?: (req: EnrollmentRequest) => void } = {},
+): Promise<EnrollmentRequest> {
+  const { token, signal, intervalMs = 250, timeoutMs = 30_000, onUpdate } = options
+  const deadline = performance.now() + timeoutMs
+  let current = pending
+  while (!isSettled(current)) {
+    if (performance.now() > deadline) throw new EnrollmentStillProcessingError(current.id)
+    await sleep(intervalMs, signal)
+    current = await learningApi.enrollmentRequest(current.id, { token, signal })
+    onUpdate?.(current)
+  }
+  if (current.status === 'failed') {
+    throw new ApiError(
+      409,
+      { code: current.error_code ?? 'ENROLLMENT_FAILED', message: current.error ?? 'Enrollment could not be completed.' },
+      'Enrollment could not be completed.',
+    )
+  }
+  return current
 }
 
 export const myEnrollmentsQuery = (status?: EnrollmentStatus) =>
