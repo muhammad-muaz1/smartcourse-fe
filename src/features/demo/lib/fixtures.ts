@@ -1,6 +1,6 @@
 import { waitForEnrollment } from '@/features/learning/api'
 import { api, isApiError, newIdempotencyKey, request } from '@/lib/api/client'
-import type { Course, CourseModule, EnrollmentRequest, Lesson, PublishRun } from '@/lib/api/types'
+import type { Course, CourseModule, EnrollmentRun, Lesson, PublishRun } from '@/lib/api/types'
 import { sleep } from '@/lib/utils'
 
 export class TimeoutError extends Error {}
@@ -77,7 +77,7 @@ export async function waitUntilEnrollable(courseId: string, probeToken: string, 
   const enrollmentId = await pollUntil(
     async () => {
       try {
-        const res = await request<EnrollmentRequest>(`/courses/${courseId}/enrollments`, {
+        const res = await request<EnrollmentRun>(`/courses/${courseId}/enrollments`, {
           method: 'POST',
           token: probeToken,
           idempotencyKey: newIdempotencyKey(),

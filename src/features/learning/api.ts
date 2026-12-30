@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 import { api, ApiError, newIdempotencyKey, request } from '@/lib/api/client'
-import type { CursorPage, Enrollment, EnrollmentRequest, EnrollmentStatus, Progress } from '@/lib/api/types'
+import type { CursorPage, Enrollment, EnrollmentRun, EnrollmentStatus, Progress } from '@/lib/api/types'
 import { sleep } from '@/lib/utils'
 
 export const learningKeys = {
@@ -16,11 +16,11 @@ export const learningKeys = {
 export const learningApi = {
   /**
    * ★ idempotent: a retried click must not become a second enrollment attempt.
-   * Returns 202 with an enrollment *request*; the enrollment workflow then records the
+   * Returns 202 with the enrollment *workflow run*; the workflow then records the
    * enrollment, initialises progress and announces it — see `waitForEnrollment`.
    */
   enroll: (courseId: string, options: { idempotencyKey?: string; token?: string; signal?: AbortSignal } = {}) =>
-    request<EnrollmentRequest>(`/courses/${courseId}/enrollments`, {
+    request<EnrollmentRun>(`/courses/${courseId}/enrollments`, {
       method: 'POST',
       idempotencyKey: options.idempotencyKey ?? newIdempotencyKey(),
       token: options.token,
@@ -29,8 +29,8 @@ export const learningApi = {
   mine: (status?: EnrollmentStatus, cursor?: string | null, signal?: AbortSignal) =>
     api.get<CursorPage<Enrollment>>('/enrollments/me', { query: { status, cursor, limit: 50 }, signal }),
   enrollment: (id: string, signal?: AbortSignal) => api.get<Enrollment>(`/enrollments/${id}`, { signal }),
-  enrollmentRequest: (id: string, options: { token?: string; signal?: AbortSignal } = {}) =>
-    api.get<EnrollmentRequest>(`/enrollment-requests/${id}`, options),
+  enrollmentRun: (workflowId: string, options: { token?: string; signal?: AbortSignal } = {}) =>
+    api.get<EnrollmentRun>(`/enrollment-workflows/${encodeURIComponent(workflowId)}`, options),
   withdraw: (id: string) => api.delete(`/enrollments/${id}`),
   /** Every enrollment the user ever had, withdrawals included. */
   history: (userId: string, cursor?: string | null, signal?: AbortSignal) =>
@@ -52,37 +52,37 @@ export const learningApi = {
     }),
 }
 
-export const isSettled = (req: EnrollmentRequest) => req.status === 'succeeded' || req.status === 'failed'
+export const isSettled = (req: EnrollmentRun) => req.status === 'succeeded' || req.status === 'failed'
 
-/** Thrown when the workflow has not finished in time; the request is still running server-side. */
+/** Thrown when the workflow has not finished in time; it is still running server-side. */
 export class EnrollmentStillProcessingError extends Error {
-  readonly requestId: string
+  readonly workflowId: string
 
-  constructor(requestId: string) {
+  constructor(workflowId: string) {
     super('Your enrollment is still being processed — check My learning in a moment.')
     this.name = 'EnrollmentStillProcessingError'
-    this.requestId = requestId
+    this.workflowId = workflowId
   }
 }
 
 /**
- * Poll an enrollment request until the workflow settles. Resolves with the succeeded
- * request (`enrollment_id` set); a failed request rejects with an `ApiError` carrying the
+ * Poll an enrollment workflow run until it settles. Resolves with the succeeded run
+ * (`enrollment_id` set); a failed run rejects with an `ApiError` carrying the
  * workflow's `error_code` (COURSE_FULL, ALREADY_ENROLLED, …, or ENROLLMENT_FAILED for a
  * technical failure), so callers handle it exactly like a synchronous enrollment error.
  * It is a 4xx, so `useIdempotentMutation` rotates the key and the next click is a new attempt.
  */
 export async function waitForEnrollment(
-  pending: EnrollmentRequest,
-  options: { token?: string; signal?: AbortSignal; intervalMs?: number; timeoutMs?: number; onUpdate?: (req: EnrollmentRequest) => void } = {},
-): Promise<EnrollmentRequest> {
+  pending: EnrollmentRun,
+  options: { token?: string; signal?: AbortSignal; intervalMs?: number; timeoutMs?: number; onUpdate?: (run: EnrollmentRun) => void } = {},
+): Promise<EnrollmentRun> {
   const { token, signal, intervalMs = 250, timeoutMs = 30_000, onUpdate } = options
   const deadline = performance.now() + timeoutMs
   let current = pending
   while (!isSettled(current)) {
-    if (performance.now() > deadline) throw new EnrollmentStillProcessingError(current.id)
+    if (performance.now() > deadline) throw new EnrollmentStillProcessingError(current.workflow_id)
     await sleep(intervalMs, signal)
-    current = await learningApi.enrollmentRequest(current.id, { token, signal })
+    current = await learningApi.enrollmentRun(current.workflow_id, { token, signal })
     onUpdate?.(current)
   }
   if (current.status === 'failed') {

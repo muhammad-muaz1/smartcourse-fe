@@ -185,7 +185,7 @@ export interface PublishRun {
 /** `pending` is brief: the enrollment workflow has taken the seat but not yet initialised progress. */
 export type EnrollmentStatus = 'pending' | 'active' | 'withdrawn' | 'completed'
 
-export type EnrollmentRequestStatus = 'pending' | 'running' | 'succeeded' | 'failed'
+export type EnrollmentRunStatus = 'pending' | 'running' | 'succeeded' | 'failed'
 
 export interface EnrollmentStep {
   name: string
@@ -195,16 +195,18 @@ export interface EnrollmentStep {
 }
 
 /**
- * What `POST /courses/{id}/enrollments` returns (202). Poll
- * `GET /enrollment-requests/{id}` until `succeeded` (`enrollment_id` is set) or `failed`
- * (`error_code` is the usual enrollment code, e.g. COURSE_FULL; null for a technical failure).
+ * An enrollment workflow run, read from Temporal — the only record of an enrollment
+ * attempt. `POST /courses/{id}/enrollments` returns it (202); poll
+ * `GET /enrollment-workflows/{workflow_id}` until `succeeded` (`enrollment_id` is set) or
+ * `failed` (`error_code` is the usual enrollment code, e.g. COURSE_FULL; null for a
+ * technical failure). One run per student and course: `enrollment-{student}-{course}`.
  */
-export interface EnrollmentRequest {
-  id: Uuid
+export interface EnrollmentRun {
+  workflow_id: string
+  run_id: string | null
   course_id: Uuid
   student_id: Uuid
-  status: EnrollmentRequestStatus
-  workflow_id: string
+  status: EnrollmentRunStatus
   steps: EnrollmentStep[]
   enrollment_id: Uuid | null
   failed_step: string | null
@@ -212,7 +214,6 @@ export interface EnrollmentRequest {
   error: string | null
   started_at: IsoDateTime | null
   finished_at: IsoDateTime | null
-  created_at: IsoDateTime
 }
 
 export interface Enrollment {

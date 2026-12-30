@@ -33,7 +33,7 @@ interface Attempt {
   requestId: string | null
   /** Where the outcome was decided: the API's pre-check (synchronous 4xx) or the workflow's record step. */
   stage: 'pre-check' | 'workflow'
-  enrollmentRequestId: string | null
+  workflowId: string | null
   enrollmentId: string | null
 }
 
@@ -48,7 +48,7 @@ interface RaceResult {
   settledMs: number
   propagationMs: number
   duplicates?: { attempted: number; rejected: number }
-  replay?: { sameRequest: boolean; replayedHeader: boolean }
+  replay?: { sameRun: boolean; replayedHeader: boolean }
   background?: { expected: number; delivered: number; ms: number | null; timedOut: boolean }
   consistency?: { roster: number; analytics: number | null; asOf: string | null }
 }
@@ -121,10 +121,10 @@ export function EnrollmentRaceScenario() {
           try {
             accepted = await learningApi.enroll(course.id, { token: student.token, idempotencyKey: keys[i], signal })
           } catch (e) {
-            return { student: student.name, ...outcomeOf(e), ms: performance.now() - started, stage: 'pre-check', enrollmentRequestId: null, enrollmentId: null }
+            return { student: student.name, ...outcomeOf(e), ms: performance.now() - started, stage: 'pre-check', workflowId: null, enrollmentId: null }
           }
           // 202: the seat is decided by the workflow's record step, under the course row lock.
-          const base = { student: student.name, status: accepted.status, requestId: accepted.requestId, stage: 'workflow' as const, enrollmentRequestId: accepted.data.id }
+          const base = { student: student.name, status: accepted.status, requestId: accepted.requestId, stage: 'workflow' as const, workflowId: accepted.data.workflow_id }
           try {
             const done = await waitForEnrollment(accepted.data, { token: student.token, signal, intervalMs: 500, timeoutMs: 90_000 })
             return { ...base, code: 'ENROLLED', ms: performance.now() - started, enrollmentId: done.enrollment_id }
@@ -167,7 +167,7 @@ export function EnrollmentRaceScenario() {
         const first = winnerIdx[0]
         if (first !== undefined) {
           const retry = await learningApi.enroll(course.id, { token: cohortStudents[first]!.token, idempotencyKey: keys[first], signal })
-          replay = { sameRequest: retry.data.id === attempts[first]!.enrollmentRequestId, replayedHeader: retry.replayed }
+          replay = { sameRun: retry.data.workflow_id === attempts[first]!.workflowId, replayedHeader: retry.replayed }
         }
         const rejected = dupes.filter(Boolean).length
         update({ duplicates: { attempted: dupes.length, rejected }, replay })
@@ -306,7 +306,7 @@ export function EnrollmentRaceScenario() {
                     </Verdict>
                   ) : <Verdict pass={false} pending>Checking duplicate enrollments…</Verdict>}
                   {result.replay && (
-                    <Verdict pass={result.replay.sameRequest && result.replay.replayedHeader}>
+                    <Verdict pass={result.replay.sameRun && result.replay.replayedHeader}>
                       A retried request with the same Idempotency-Key returned the original response (<code>Idempotent-Replayed: true</code>)
                     </Verdict>
                   )}
